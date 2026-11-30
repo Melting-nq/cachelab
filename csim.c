@@ -49,7 +49,8 @@ static void usage(const char *prog)
 }
 
 /*
- * TODO: Simulate one data access at addr.
+ * access_cache - Simulate one data access at addr.
+ *
  * Extract the set index and tag, then update the cache state and counters
  * for a hit, a miss, or a miss with an LRU eviction. An eviction also counts
  * as a miss. Handle s == 0 and s + b == 64 without shifting by 64 bits.
@@ -58,8 +59,63 @@ static void usage(const char *prog)
  */
 static void access_cache(uint64_t addr)
 {
-    (void)addr;
-    (void)tick;
+    uint64_t set_idx, tag;
+    line_t *set;
+    int i, empty, lru;
+
+    /* Block offset occupies the low b bits; the next s bits index the set.
+     * When b == 64 (only possible with s == 0) the whole address is offset. */
+    if (b >= 64) {
+        set_idx = 0;
+        tag = 0;
+    } else {
+        set_idx = (addr >> b) & (((uint64_t)1 << s) - 1);
+        /* When s + b == 64 there are no tag bits left. */
+        tag = (s + b >= 64) ? 0 : (addr >> (s + b));
+    }
+
+    set = &cache[set_idx * (uint64_t)E];
+
+    /* A hit updates the line's recency and nothing else. */
+    for (i = 0; i < E; i++) {
+        if (set[i].valid && set[i].tag == tag) {
+            set[i].last_used = tick++;
+            hits++;
+            if (verbose)
+                printf(" hit");
+            return;
+        }
+    }
+
+    /* Miss: prefer the first invalid line, otherwise evict the LRU line. */
+    misses++;
+    empty = -1;
+    for (i = 0; i < E; i++) {
+        if (!set[i].valid) {
+            empty = i;
+            break;
+        }
+    }
+
+    if (empty != -1) {
+        set[empty].valid = 1;
+        set[empty].tag = tag;
+        set[empty].last_used = tick++;
+        if (verbose)
+            printf(" miss");
+        return;
+    }
+
+    lru = 0;
+    for (i = 1; i < E; i++) {
+        if (set[i].last_used < set[lru].last_used)
+            lru = i;
+    }
+    set[lru].tag = tag;
+    set[lru].last_used = tick++;
+    evictions++;
+    if (verbose)
+        printf(" miss eviction");
 }
 
 /* replay - run every data access in the trace through the cache */

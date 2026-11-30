@@ -18,10 +18,49 @@ int is_mul(int M, int N, int A[N][M], int B[M][N], int C[N][N]);
  *     description string "Multiply submission", as the driver searches
  *     for that string to identify the multiply function to be graded.
  *     C starts out holding garbage, so every element of C must be written.
+ *
+ * Strategy: 8x8 blocking with a k-i-j inner order. Each row of the B
+ * block is loaded into eight registers once and then reused across the
+ * eight rows of the C block, so B is only streamed once per block instead
+ * of being re-read for every i. A is touched column-wise but each of its
+ * eight lines is only needed once per (ii, jj, kk) block.
  */
 char mul_submit_desc[] = "Multiply submission";
 void mul_submit(int M, int N, int A[N][M], int B[M][N], int C[N][N])
 {
+    int ii, jj, kk, i, j, k, a;
+    int b0, b1, b2, b3, b4, b5, b6, b7;
+
+    for (ii = 0; ii < N; ii += 8)
+        for (jj = 0; jj < N; jj += 8) {
+            /* Zero this 8x8 block of C so the garbage does not matter. */
+            for (i = ii; i < ii + 8; i++)
+                for (j = jj; j < jj + 8; j++)
+                    C[i][j] = 0;
+            /* Accumulate the k-blocks. */
+            for (kk = 0; kk < M; kk += 8)
+                for (k = kk; k < kk + 8; k++) {
+                    b0 = B[k][jj + 0];
+                    b1 = B[k][jj + 1];
+                    b2 = B[k][jj + 2];
+                    b3 = B[k][jj + 3];
+                    b4 = B[k][jj + 4];
+                    b5 = B[k][jj + 5];
+                    b6 = B[k][jj + 6];
+                    b7 = B[k][jj + 7];
+                    for (i = ii; i < ii + 8; i++) {
+                        a = A[i][k];
+                        C[i][jj + 0] += a * b0;
+                        C[i][jj + 1] += a * b1;
+                        C[i][jj + 2] += a * b2;
+                        C[i][jj + 3] += a * b3;
+                        C[i][jj + 4] += a * b4;
+                        C[i][jj + 5] += a * b5;
+                        C[i][jj + 6] += a * b6;
+                        C[i][jj + 7] += a * b7;
+                    }
+                }
+        }
 }
 
 /*
